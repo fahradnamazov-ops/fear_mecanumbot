@@ -19,30 +19,105 @@ The setup follows the internal-variable idea in Maroto-Gómez, Malfaz, Castro-Go
 
 Log: [evidence/EVIDENCE.txt](evidence/EVIDENCE.txt). Numbers: [models/hri_dqn_eval.json](models/hri_dqn_eval.json). Clip: `video/FearHRI_DoubleDQN_demo_for_professor.mp4`. Method: [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md).
 
-## Run offline
+## Important: laptop vs live MuJoCo
+
+| What you want | What to run |
+| --- | --- |
+| Fear / residual / DQN checks on a laptop | Offline steps below |
+| The MuJoCo window with the robot carrying bricks | Live simulation (needs ROS 2 Humble + Mecanumbot stack) |
+
+The README offline scripts are **not** the live MuJoCo viewer. If `scripts/validate_dqn.py` is missing, the clone is too old — pull the latest `main` first.
+
+## 1. Offline (any laptop)
 
 Python 3.10+.
 
 ```bash
 cd fear_mecanumbot
+git pull
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest -q
+python -m pytest -q
 python scripts/validate_dqn.py
 python scripts/validate_route_cost.py
 python scripts/residual_fear_demo.py
+python scripts/v1_final_demo.py
 ```
 
-`output/` is gitignored.
+You should see `models/hri_dqn.npz` in the tree. Residual gap after the person leaves should be about 0.47.
 
-## Simulation
-
-ROS 2 Humble on the lab machine. Steps: [docs/INTEGRATION.md](docs/INTEGRATION.md) and [docs/HOW_TO_RUN.txt](docs/HOW_TO_RUN.txt).
+If `pytest` fails with a `launch_testing` / `pytest11` plugin error, run tests only from this package:
 
 ```bash
-bash scripts/wsl_e2e_dqn.sh
+python -m pytest -q tests
 ```
+
+Do not leave a ROS workspace `PYTHONPATH` active while running these offline scripts.
+
+## 2. Live MuJoCo (lab machine / ROS 2 Humble)
+
+Needs:
+
+- ROS 2 Humble
+- `mecanumbot_ws` with `mecanumbot_bringup`, `mecanumbot_sim`, and `mecanumbot_fear_hri_behaviour`
+- weights at `models/hri_dqn.npz`
+- display for the MuJoCo window
+
+Point the weights at your clone, then start the brick-carry scene + Fear BT:
+
+```bash
+export FEAR_DQN_MODEL="$HOME/Documents/mecanumbot_directories/fear_mecanumbot/models/hri_dqn.npz"
+export FEAR_USE_SIM=1
+export FEAR_CATCH_ATTENTION=0
+export FEAR_VIEWER_OVERVIEW=1
+```
+
+Terminal 1 — sim:
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/mecanumbot_ws/install/setup.bash
+ros2 launch mecanumbot_bringup sim.launch.py \
+  backend:=mujoco mode:=truth_twin scenario:=fear_hri_brick_carry \
+  show_viewer:=true use_rviz:=false
+```
+
+Terminal 2 — nav shim (Approach / retreat in sim):
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/mecanumbot_ws/install/setup.bash
+ros2 run mecanumbot_sim mecanumbot_sim_nav_shim_node --ros-args \
+  -p use_sim_time:=true \
+  -p odom_topic:=/mecanumbot/odom \
+  -p goal_topic:=/goal_pose \
+  -p cmd_vel_topic:=/cmd_vel \
+  -p amcl_pose_topic:=/amcl_pose \
+  -p navigate_to_pose_action:=navigate_to_pose \
+  -p navigate_through_poses_action:=navigate_through_poses
+```
+
+Terminal 3 — Fear HRI tree:
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/mecanumbot_ws/install/setup.bash
+export FEAR_DQN_MODEL="$HOME/Documents/mecanumbot_directories/fear_mecanumbot/models/hri_dqn.npz"
+export FEAR_USE_SIM=1
+export FEAR_CATCH_ATTENTION=0
+export PYTHONPATH="$HOME/Documents/mecanumbot_directories/fear_mecanumbot:${PYTHONPATH}"
+ros2 launch mecanumbot_fear_hri_behaviour launch_fear_hri.launch.py
+```
+
+Success logs:
+
+- `Fear action policy: dqn` or `policy=rl_dqn`
+- `ALL BRICKS DONE` / `delivered=4/4`
+
+Behaviour package sources: `ros_draft/mecanumbot_fear_hri_behaviour/` in this repo, or branch `fahrad/fear_hri_behaviour` on [hubaycsenge/mecanumbot_behaviours](https://github.com/hubaycsenge/mecanumbot_behaviours). Scenario: `fear_hri_brick_carry` in [Fortuz/mecanumbot_remote](https://github.com/Fortuz/mecanumbot_remote).
+
+On my WSL setup the one-shot launcher is `bash scripts/wsl_e2e_dqn.sh` (paths are machine-specific). More detail: [docs/INTEGRATION.md](docs/INTEGRATION.md), [docs/HOW_TO_RUN.txt](docs/HOW_TO_RUN.txt).
 
 ## Where the pieces live
 
@@ -52,8 +127,7 @@ bash scripts/wsl_e2e_dqn.sh
 | `ros_draft/` | ROS 2 behaviour package used in the October run |
 | `sim_draft/` | `fear_hri_brick_carry` scenario and the MuJoCo files from that run |
 | `models/` | `hri_dqn.npz` |
-
-The behaviour package is also on branch `fahrad/fear_hri_behaviour` in [hubaycsenge/mecanumbot_behaviours](https://github.com/hubaycsenge/mecanumbot_behaviours). The scenario YAML matches [Fortuz/mecanumbot_remote](https://github.com/Fortuz/mecanumbot_remote). This repository does not commit to those `main` branches.
+| `video/` | Demo clip for the live session |
 
 ## Licence
 

@@ -52,7 +52,7 @@ The following mapping links ethological / neuroscience concepts to robot mechani
 | Freezing | Immobility under threat | Action `freeze` (zero velocity) |
 | Avoidance | Distance regulation | Action `avoid` (retreat via Nav2 Approach on robot) |
 | Social signalling | Attract conspecific attention | Action `catch_attention` |
-| Instrumental learning | When to defend versus continue | Reward shaping + Q-learning policy |
+| Instrumental learning | When to defend versus continue | Reward shaping + Double DQN policy |
 
 ### Key references
 
@@ -113,7 +113,7 @@ Exact coefficients are defined in `fear_mecanumbot/constants.py`.
 
 ### 4.5 Learning environment
 
-`HriFearEnv` (Gymnasium) provides a 2D brick-carry episode with a scripted person trajectory. Observations include geometry and fear-related features suitable for tabular discretisation. The agent is a tabular Q-learner (`QAgent`) trained with ε-greedy exploration.
+`HriFearEnv` (Gymnasium) provides a 2D brick-carry episode with a scripted person trajectory. Observations include geometry and fear-related features. The current agent is a Double DQN (`DQNAgent`) on continuous features plus lane costs. An older tabular Q-learner (`QAgent`) remains in the repo for history only.
 
 Local episodes use **simulated geometry**, not live ROS topics. This isolates fear and policy logic from the full Mecanumbot bring-up.
 
@@ -156,7 +156,8 @@ ROS package: `ros_draft/mecanumbot_fear_hri_behaviour/`
 | `reward.py` | Core reward aggregation |
 | `sensing.py` | LaserScan FOV min-range helpers; fusion with person pose |
 | `env.py` | `HriFearEnv` |
-| `qlearn.py` | Tabular Q-learning |
+| `dqn.py` | Double DQN policy |
+| `qlearn.py` | Legacy tabular Q-learning |
 | `policy.py` | Load default agent / action names |
 | `scenario.py` | Heuristic baseline |
 | `fear_hri_bt.py` | Local BT leaf stubs |
