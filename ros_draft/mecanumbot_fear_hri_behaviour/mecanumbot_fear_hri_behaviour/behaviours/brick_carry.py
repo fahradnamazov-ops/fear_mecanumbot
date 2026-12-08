@@ -3,15 +3,30 @@
 from __future__ import annotations
 
 import math
+import os
 from typing import Optional
 
 from geometry_msgs.msg import PoseStamped, Twist
 from mecanumbot_msgs.msg import AccessMotorCmd, SimActorArray
 from nav_msgs.msg import Odometry
+from std_msgs.msg import String
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
-GOAL_XY = (1.35, -0.20)  # yellow mat centre (from scenario layout)
-START_XY = (-1.35, -0.20)  # green mat centre (from scenario layout)
+
+def _xy_env(name: str, default: tuple[float, float]) -> tuple[float, float]:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    a, b = raw.split(",")
+    return (float(a), float(b))
+
+
+# Defaults match sim arena; override on IRL with FEAR_GOAL_XY / FEAR_START_XY.
+# Lists so an ArUco sighting can correct them while the task is running.
+_GOAL = _xy_env("FEAR_GOAL_XY", (1.35, -0.20))
+_START = _xy_env("FEAR_START_XY", (-1.35, -0.20))
+GOAL_XY = [_GOAL[0], _GOAL[1]]
+START_XY = [_START[0], _START[1]]
 
 GRABBER_REACH_M = 0.18
 GRAB_NEAR_M = 0.30
@@ -86,6 +101,7 @@ class BrickCarryTask:
         self._cmd = node.create_publisher(Twist, "/cmd_vel", 10)
         self._acc = node.create_publisher(AccessMotorCmd, "/cmd_accessory_pos", 10)
         node.create_subscription(SimActorArray, "/sim/props", self._on_props, qos)
+        node.create_subscription(String, "/fear/aruco_xy", self._on_aruco, 10)
         node.create_subscription(Odometry, "/mecanumbot/odom", self._on_odom, qos)
         node.create_subscription(Odometry, "/odom", self._on_odom, qos)
         node.create_subscription(PoseStamped, "/sim/robot_pose", self._on_robot_pose, qos)
@@ -131,6 +147,20 @@ class BrickCarryTask:
             1.0 - 2.0 * (q.y * q.y + q.z * q.z),
         )
 
+    def _on_aruco(self, msg: String) -> None:
+        parts = msg.data.split()
+        if len(parts) != 3:
+            return
+        name, x_s, y_s = parts
+        try:
+            x, y = float(x_s), float(y_s)
+        except ValueError:
+            return
+        if name == "start":
+            START_XY[0], START_XY[1] = x, y
+        elif name == "goal":
+            GOAL_XY[0], GOAL_XY[1] = x, y
+
     def _on_props(self, msg: SimActorArray) -> None:
         self._props_seen = True
         cubes = []
@@ -152,7 +182,9 @@ class BrickCarryTask:
                 and self.phase == "seek_goal"
                 and (name == self._carried_name)
             )
-            if 1.05 <= x <= 1.65 and -0.45 <= y <= 0.10 and not carrying_this:
+            gx, gy = GOAL_XY
+            on_goal_mat = (gx - 0.35) <= x <= (gx + 0.35) and (gy - 0.35) <= y <= (gy + 0.35)
+            if on_goal_mat and not carrying_this:
                 at_goal += 1
                 on_goal_names.add(name)
                 continue
@@ -935,10 +967,7 @@ class BrickCarryTask:
                 return False, "task:seek_cube"
             rx, ry = self._robot_xy
             dist = self._drive_routed(START_XY[0], START_XY[1], speed=0.40)
-            if rx < -1.0 and abs(ry - START_XY[1]) < 0.55:
-                self.phase = "seek_cube"
-                self._route = None
-            elif dist < 0.40 and rx < -0.8:
+            if dist < 0.40:
                 self.phase = "seek_cube"
                 self._route = None
             return False, "task:return_start"

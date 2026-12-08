@@ -2,6 +2,7 @@
 
 FEAR_LEVEL = "fear_level"
 MIN_LIDAR_RANGE = "min_lidar_range"
+OBSTACLE_RANGE_M = "obstacle_range_m"
 PERSON_RANGE_M = "person_range_m"
 FEAR_RISK = "fear_risk"
 SELECTED_ACTION = "selected_action"

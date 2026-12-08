@@ -13,6 +13,8 @@ from sensor_msgs.msg import LaserScan
 SCAN_TOPIC = "scan"
 # Narrow forward cone so arena walls/boxes do not pin fear forever.
 FORWARD_HALF_ANGLE = math.radians(40.0)
+# Wider front arc for the real-robot stop. A wall beside the nose is still a hit.
+OBSTACLE_HALF_ANGLE = math.radians(90.0)
 
 
 class LidarRangeTracker:
@@ -21,6 +23,7 @@ class LidarRangeTracker:
     def __init__(self, node) -> None:
         self._node = node
         self._min_range = 10.0
+        self._obstacle_range = 10.0
         self._prev_range = 10.0
         self._prev_time = time.monotonic()
         self._dt = 0.1
@@ -75,7 +78,9 @@ class LidarRangeTracker:
     def _on_scan(self, msg: LaserScan) -> None:
         if not msg.ranges:
             return
-        best = float(msg.range_max) if msg.range_max > 0.0 else 8.0
+        far = float(msg.range_max) if msg.range_max > 0.0 else 8.0
+        best = far
+        obstacle = far
         for i, raw in enumerate(msg.ranges):
             r = float(raw)
             if not math.isfinite(r):
@@ -83,6 +88,8 @@ class LidarRangeTracker:
             if r < msg.range_min or r > msg.range_max:
                 continue
             angle = msg.angle_min + i * msg.angle_increment
+            if abs(angle) <= OBSTACLE_HALF_ANGLE:
+                obstacle = min(obstacle, r)
             if abs(angle) <= FORWARD_HALF_ANGLE:
                 best = min(best, r)
         now = time.monotonic()
@@ -90,10 +97,16 @@ class LidarRangeTracker:
         self._dt = max(1e-3, now - self._prev_time)
         self._prev_time = now
         self._min_range = best
+        self._obstacle_range = obstacle
 
     @property
     def wall_range(self) -> float:
         return float(self._min_range)
+
+    @property
+    def obstacle_range(self) -> float:
+        """Closest return in the front half, including walls. Not the person estimate."""
+        return float(self._obstacle_range)
 
     @property
     def min_range(self) -> float:

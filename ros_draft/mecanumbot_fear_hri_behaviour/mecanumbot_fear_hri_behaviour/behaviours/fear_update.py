@@ -47,6 +47,7 @@ class UpdateFearFromScan(py_trees.behaviour.Behaviour):
         super().__init__(name)
         self.blackboard = self.attach_blackboard_client(name=self.name)
         self.blackboard.register_key(key=keys.MIN_LIDAR_RANGE, access=py_trees.common.Access.WRITE)
+        self.blackboard.register_key(key=keys.OBSTACLE_RANGE_M, access=py_trees.common.Access.WRITE)
         self.blackboard.register_key(key=keys.FEAR_LEVEL, access=py_trees.common.Access.WRITE)
         self.blackboard.register_key(key=keys.FEAR_RISK, access=py_trees.common.Access.WRITE)
         for param in (
@@ -66,7 +67,9 @@ class UpdateFearFromScan(py_trees.behaviour.Behaviour):
     def update(self) -> py_trees.common.Status:
         min_range = self._scan.min_range if self._scan else float(self.blackboard.min_lidar_range)
         closing = self._scan.closing_speed if self._scan else 0.0
+        obstacle = self._scan.obstacle_range if self._scan else 10.0
         self.blackboard.min_lidar_range = min_range
+        self.blackboard.obstacle_range_m = obstacle
 
         risk = fear_logic.compute_risk(
             min_range=min_range,
@@ -101,6 +104,7 @@ class SelectFearAction(py_trees.behaviour.Behaviour):
         self.blackboard = self.attach_blackboard_client(name=name)
         self.blackboard.register_key(key=keys.FEAR_LEVEL, access=py_trees.common.Access.READ)
         self.blackboard.register_key(key=keys.MIN_LIDAR_RANGE, access=py_trees.common.Access.READ)
+        self.blackboard.register_key(key=keys.OBSTACLE_RANGE_M, access=py_trees.common.Access.READ)
         self.blackboard.register_key(key=keys.PERSON_RANGE_M, access=py_trees.common.Access.WRITE)
         self.blackboard.register_key(key=keys.FEAR_RISK, access=py_trees.common.Access.READ)
         self.blackboard.register_key(key=keys.HAS_BRICK, access=py_trees.common.Access.READ)
@@ -290,7 +294,15 @@ class SelectFearAction(py_trees.behaviour.Behaviour):
         except (KeyError, AttributeError, TypeError, ValueError):
             hit = 0.28
         freeze_band = max(0.55, hit + 0.27)
-        if hri_range <= freeze_band:
+        # Real walls are not a person pose. Stop when the front scan is inside 0.40 m.
+        obstacle_m = self._bb_float("obstacle_range_m", 10.0)
+        if obstacle_m <= 0.40:
+            if action != "freeze":
+                self.node.get_logger().info(
+                    "obstacle freeze: lidar=%.2fm" % obstacle_m
+                )
+            action = "freeze"
+        elif hri_range <= freeze_band:
             if action != "freeze":
                 self.node.get_logger().info(
                     "freeze latch: person=%.2fm ≤ %.2fm (was %s)"
